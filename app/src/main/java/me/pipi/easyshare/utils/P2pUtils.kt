@@ -5,8 +5,33 @@ import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import me.pipi.easyshare.R
 import me.pipi.easyshare.exceptions.ExceptionWithMessage
+
+internal suspend fun resolveP2pDeviceAddress(
+    ownerAddress: String?,
+    hasLocalMacPermission: Boolean,
+    requestDeviceAddress: ((String?) -> Unit) -> Unit,
+    shizukuAddress: suspend () -> String?,
+    timeoutMillis: Long = 5_000L,
+): String? {
+    DeviceUtils.usableP2pDeviceAddress(ownerAddress)?.let { return it }
+    if (hasLocalMacPermission) {
+        val address = try {
+            withTimeoutOrNull(timeoutMillis) {
+                val result = CompletableDeferred<String?>()
+                requestDeviceAddress { result.complete(it) }
+                result.await()
+            }
+        } catch (_: SecurityException) {
+            // Nearby-device access can be revoked between the permission check and the query.
+            null
+        }
+        DeviceUtils.usableP2pDeviceAddress(address)?.let { return it }
+    }
+    return DeviceUtils.usableP2pDeviceAddress(shizukuAddress())
+}
 
 @SuppressLint("MissingPermission")
 suspend fun WifiP2pManager.requestGroupInfo(channel: WifiP2pManager.Channel): WifiP2pGroup? {

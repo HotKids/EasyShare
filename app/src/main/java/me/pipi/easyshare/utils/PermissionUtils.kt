@@ -33,6 +33,8 @@ fun Context.checkBluetoothPermissions(): Boolean {
     return true
 }
 
+internal fun Context.hasLocalMacAddressPermission(): Boolean = hasPermission("android.permission.LOCAL_MAC_ADDRESS")
+
 fun Context.checkP2pPermissions(): Boolean {
     if (!checkLocalNetworkPermission()) {
         return false

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SystemUI crops the monochrome mark to its icon slot. Center the silhouette
+     inside the 45 dp keyline without the color foreground's optical shift. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_foreground"
+    android:insetLeft="8%"
+    android:insetTop="10.1267%"
+    android:insetRight="8%"
+    android:insetBottom="5.8733%" />

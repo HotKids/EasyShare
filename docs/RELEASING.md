@@ -41,12 +41,32 @@ Gradle generates universal, arm64-v8a, and x86_64 APKs in one `assembleRelease` 
 
 Pull requests run Release unit tests, lint, Kotlin/resource compilation, and R8 without reading signing Secrets or generating an APK. Main and manual workflow runs retain the existing official signing process.
 
+## Check CatShare upstream
+
+Read the current default branch and its head from [CatShare](https://github.com/kmod-midori/CatShare).
+Compare that commit with the last reviewed commit below. Check the branch even
+when the latest release tag has not changed. If the history diverged, inspect
+both sides from the common ancestor. If the check fails, report it as
+`unverified` and leave the checkpoint unchanged.
+
+Review new commits and merged PRs against the current Easy Share code and tests.
+Report which changes are covered, worth adapting, or out of scope. After review,
+update the checkpoint and retain unresolved items. The checkpoint records
+reviewed changes, including those that have not been merged.
+
+Last reviewed on 2026-12-14 through [034a52b](https://github.com/kmod-midori/CatShare/commit/034a52b67fd1a5834c9cb3de2656dc244f3c3b3b)
+against Easy Share `f5b6260`. The sender adapts the privileged P2P address
+lookup from [#57](https://github.com/kmod-midori/CatShare/pull/57). The receiver
+uses the saved result to handle late peer disconnects and status messages
+from [#58](https://github.com/kmod-midori/CatShare/pull/58).
+
 ## Publish a Release
 
 1. Update `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Update `CHANGELOG.md` with the current version and retain the previous version's notes.
 3. Verify CI and merge the approved changes into `main`.
-4. Manually run **Android CI** on `main` and select **Publish a GitHub Release from main**.
+4. [Check CatShare upstream](#check-catshare-upstream) again and report any changes since the initial review.
+5. Manually run **Android CI** on `main` and select **Publish a GitHub Release from main**.
 
 Pushing to `main` runs verification and uploads signed APK artifacts without creating a tag or Release. Manual runs also build only by default. Release publication requires an explicit `publish_release: true` input on `main`; other branches cannot publish. The workflow reads `versionName`, creates the corresponding `v<versionName>` tag, and publishes the signed APKs. An existing Release for that version is skipped.
 

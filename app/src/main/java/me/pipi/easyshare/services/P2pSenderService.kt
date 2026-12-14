@@ -106,9 +106,11 @@ import me.pipi.easyshare.utils.RemoteTransferOutcome
 import me.pipi.easyshare.utils.TransferStatusProtocol
 import me.pipi.easyshare.utils.awaitWithTimeout
 import me.pipi.easyshare.utils.createGroupSuspend
+import me.pipi.easyshare.utils.hasLocalMacAddressPermission
 import me.pipi.easyshare.utils.registerInternalBroadcastReceiver
 import me.pipi.easyshare.utils.removeGroupSuspend
 import me.pipi.easyshare.utils.requestGroupInfo
+import me.pipi.easyshare.utils.resolveP2pDeviceAddress
 import me.pipi.easyshare.utils.withTimeoutReason
 import no.nordicsemi.android.kotlin.ble.client.main.callback.ClientBleGatt
 import no.nordicsemi.android.kotlin.ble.core.RealServerDevice
@@ -840,13 +842,16 @@ class P2pSenderService : BaseP2pService() {
 
                 // Native peers validate the P2P device identity, not the group's interface
                 // MAC/BSSID. Android redacts our identity without LOCAL_MAC_ADDRESS.
-                val p2pMac = DeviceUtils.usableP2pDeviceAddress(group.owner?.deviceAddress)
-                    ?: DeviceUtils.usableP2pDeviceAddress(
-                        ShizukuUtils.getP2pDeviceAddress(this@P2pSenderService),
-                    )
-                    ?: throw ExceptionWithMessage(
-                        "Missing P2P device address", IllegalStateException(), R.string.error_p2p_failed,
-                    )
+                val p2pMac = resolveP2pDeviceAddress(
+                    ownerAddress = group.owner?.deviceAddress,
+                    hasLocalMacPermission = hasLocalMacAddressPermission(),
+                    requestDeviceAddress = { onAddress ->
+                        p2pManager.requestDeviceInfo(p2pChannel) { onAddress(it?.deviceAddress) }
+                    },
+                    shizukuAddress = { ShizukuUtils.getP2pDeviceAddress(this@P2pSenderService) },
+                ) ?: throw ExceptionWithMessage(
+                    "Missing P2P device address", IllegalStateException(), R.string.error_p2p_failed,
+                )
                 if (BuildConfig.DEBUG) Log.d(TAG, "Resolved local P2P interface metadata")
 
                 withTimeoutReason(

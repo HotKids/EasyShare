@@ -57,31 +57,20 @@ CI does not unpack, modify, or re-sign either output.
 
 ## Launcher foreground
 
-- Retain the exact original three-node silhouette and proportions from
-  `drawable-nodpi/easy_share_icon_foreground.png`; its 512 by 512 pixels remain
-  unchanged. Keep the white foreground and existing pink-to-orange background
-  (`#FFE4478B` to `#FFFC763F`). Android 13 monochrome icons reuse the same
-  foreground drawable; the discovery animation loads the same original bitmap
-  directly. The launcher remains responsible for the mask and themed-icon tint.
-- Replace the negative inset with positive padding derived from the source alpha
-  bounds `(73, 65)` to `(439, 429)`. On a 108 dp adaptive-icon canvas, left/right
-  insets are 15.307104%, top is 16.526776%, and bottom is 14.087432%. This keeps
-  the mark 53.568 dp wide and 53.2753 dp high, with its bounding-box center at
-  `(54, 54)`, rather than redrawing or normalizing the original curved segments.
-  The maximum opaque-source-pixel radius after scaling is 31.21997 dp, inside
-  the central 33 dp safe radius. The search animation uses a 46.164 dp bitmap
-  canvas to retain its previous approximately 33 dp visible mark.
-- Replace the negative-inset bitmap foreground and remove its unreferenced
-  foreground/monochrome density assets and monochrome wrapper. Preserve the
-  background, Play Store artwork, and quick-settings tile. Remove legacy launcher
-  mipmaps: the minimum API 31 always selects the existing adaptive XML resources.
-- Source checks passed: XML parsing, positive padding, shared monochrome
-  references, and no remaining references to removed resources. The original
-  foreground remains byte-identical to `HEAD`. Previews render the original alpha and final XML padding
-  under circular and rounded-square masks with the existing Sharp runtime.
-  These checks establish source consistency and silhouette preservation;
-  launcher rendering, themed icons, and animation appearance on a physical
-  device remain **unverified**.
+- Keep the original 512 × 512 mark in `drawable-nodpi/easy_share_icon_foreground.png`.
+  Its nontransparent bounds run from (73, 65) to (439, 429), excluding the right
+  and bottom edges. The color foreground uses optical centering and is 53.568 dp
+  wide on the 108 dp adaptive icon canvas. The discovery animation loads the
+  bitmap directly. Quick Settings uses a separate vector.
+- Both round and regular icons use `ic_launcher_monochrome`. On Android 13–16
+  this resolves to the existing foreground. On Android 17 and later the
+  monochrome layer is also used by [SystemUI](https://android.googlesource.com/platform/frameworks/base/+/c03ab432b762d16b20fd5f9366ebb9207be76820/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java#537)
+  on supported devices. Themed launchers can use this same layer.
+- For that layer, inset the color foreground by 8% on each side to fit a
+  45 dp mark on the 108 dp canvas. Offset the top and bottom insets by
+  2.1267 percentage points in opposite directions to center the visible bounds
+  and keep the top node clear of the crop. Verify the full silhouette against
+  neighboring icons in both sent and received notifications.
 
 The viewport, safe-zone, layer separation, and monochrome behavior follow the
 [Android adaptive-icon guidance](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive).
@@ -219,8 +208,15 @@ sheet is not a rejection, cancellation, or deadline extension.
 - A verified joined remote Wi-Fi Direct group owner may supply a model/brand
   fallback for known model prefixes. An arbitrary nickname is not a model.
   The local device name remains the default unless the user customizes it.
+- When sending, prefer the group owner's valid P2P device address. If it is
+  unavailable and the app holds `LOCAL_MAC_ADDRESS`, query the active P2P
+  channel for up to five seconds. Keep Shizuku as the enhanced-mode fallback.
+  Never advertise a redacted address or substitute the interface BSSID.
 - Cumulative progress stays below 100% until files are persisted. Sending
   distinguishes a completion receipt from an unconfirmed result.
+- A peer disconnect or late status cannot revoke a local `SUCCESS` or `PARTIAL`
+  result. A disconnect before completion still interrupts the transfer, and
+  a peer success message alone cannot establish that the files were saved.
 - Cancellation can retain already completed files. Delete incomplete output;
   do not turn invalid archive paths, exceeded transfer limits, or validation
   failures into a successful partial result.

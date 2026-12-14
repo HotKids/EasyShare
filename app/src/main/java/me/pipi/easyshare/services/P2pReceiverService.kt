@@ -50,6 +50,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,6 +59,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -104,6 +106,7 @@ import me.pipi.easyshare.utils.TAG
 import me.pipi.easyshare.utils.TransferLimitException
 import me.pipi.easyshare.utils.TransferLimits
 import me.pipi.easyshare.utils.ReceivedFilesSnapshot
+import me.pipi.easyshare.utils.RemoteTransferOutcome
 import me.pipi.easyshare.utils.TransferStatusProtocol
 import me.pipi.easyshare.utils.ZipPathValidatorCallback
 import me.pipi.easyshare.utils.awaitWithTimeout
@@ -129,6 +132,46 @@ import kotlin.random.Random
 
 internal fun incomingFailureStatus(exception: Throwable?): IncomingTransferUiStatus =
     if (exception is CancelledByUserException) IncomingTransferUiStatus.CANCELED else IncomingTransferUiStatus.FAILED
+
+private fun hasCompletedResult(taskId: Int): Boolean =
+    IncomingTransferUiCoordinator.get(taskId)?.status.let {
+        it == IncomingTransferUiStatus.SUCCESS || it == IncomingTransferUiStatus.PARTIAL
+    }
+
+internal suspend fun awaitIncomingSession(
+    taskId: Int,
+    incoming: ReceiveChannel<Frame>,
+    downloadJob: Deferred<Unit>,
+    statusFuture: Deferred<Pair<Int, String>>,
+    onFrame: suspend (Frame) -> Unit,
+) {
+    while (true) {
+        val keepReceiving = select {
+            incoming.onReceiveCatching { result ->
+                val frame = result.getOrNull()
+                if (frame == null) {
+                    // A peer can close as soon as it acknowledges the receipt, before the download job returns.
+                    if (hasCompletedResult(taskId)) return@onReceiveCatching false
+                    throw result.exceptionOrNull() ?: ClosedReceiveChannelException("WebSocket closed before receipt")
+                }
+                onFrame(frame)
+                true
+            }
+            downloadJob.onAwait { false }
+            statusFuture.onAwait { status ->
+                if (hasCompletedResult(taskId)) return@onAwait false
+                when (TransferStatusProtocol.classify(status.first, status.second)) {
+                    RemoteTransferOutcome.REJECTED -> throw CancelledByUserException(true)
+                    RemoteTransferOutcome.SUCCESS, RemoteTransferOutcome.PARTIAL -> downloadJob.await()
+                    RemoteTransferOutcome.TIMED_OUT, RemoteTransferOutcome.FAILED ->
+                        throw IllegalStateException("Peer terminated transfer with status ${status.first}")
+                }
+                false
+            }
+        }
+        if (!keepReceiving) return
+    }
+}
 
 class P2pReceiverService : BaseP2pService() {
     private lateinit var notificationManager: NotificationManagerCompat
@@ -404,13 +447,6 @@ class P2pReceiverService : BaseP2pService() {
         if (transferNotificationId != 0) notificationManager.cancel(transferNotificationId)
     }
 
-    private fun isExpectedCompletedSessionClose(error: Throwable): Boolean {
-        if (!resultNotificationPosted) return false
-        return generateSequence(error) { it.cause }.any {
-            it is EOFException || it is ClosedReceiveChannelException
-        }
-    }
-
     private val internalReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -570,8 +606,8 @@ class P2pReceiverService : BaseP2pService() {
                     }
                 }
             } catch (e: Throwable) {
-                if (hasCompletedResult(localTaskId) || isExpectedCompletedSessionClose(e)) {
-                    Log.i(TAG, "Peer closed session after receive completed")
+                if (hasCompletedResult(localTaskId)) {
+                    Log.w(TAG, "Session ended after local receipt: ${e.javaClass.simpleName}")
                 } else {
                     Log.e(TAG, "Failed to process task", e)
                     if (!resultNotificationPosted) {
@@ -1069,75 +1105,53 @@ class P2pReceiverService : BaseP2pService() {
                     }
                 }
 
-                while (true) {
-                    val run = select {
-                        wsSession.incoming.onReceive { frame ->
-                            val text = (frame as? Frame.Text)?.readText()
-                                ?: throw IllegalArgumentException("Got non-text frame")
-                            val message = WebSocketMessage.fromText(text)
-                                ?: throw IllegalArgumentException("Failed to parse message")
+                awaitIncomingSession(localTaskId, wsSession.incoming, downloadJob, statusFuture) { frame ->
+                    val text = (frame as? Frame.Text)?.readText()
+                        ?: throw IllegalArgumentException("Got non-text frame")
+                    val message = WebSocketMessage.fromText(text)
+                        ?: throw IllegalArgumentException("Failed to parse message")
 
-                            if (BuildConfig.DEBUG) {
-                                Log.d(TAG, "Incoming protocol frame: ${message.type}/${message.name}")
-                            }
+                    if (BuildConfig.DEBUG) {
+                        Log.d(TAG, "Incoming protocol frame: ${message.type}/${message.name}")
+                    }
 
-                            if (message.type != "action") {
-                                return@onReceive true
-                            }
+                    if (message.type != "action") {
+                        return@awaitIncomingSession
+                    }
 
-                            val payload = message.payload ?: return@onReceive true
+                    val payload = message.payload ?: return@awaitIncomingSession
 
-                            val r = when (message.name.lowercase()) {
-                                "versionnegotiation" -> {
-                                    val inVersion = payload.optInt("version", 1)
-                                    val currentVersion = min(inVersion, 1)
+                    val r = when (message.name.lowercase()) {
+                        "versionnegotiation" -> {
+                            val inVersion = payload.optInt("version", 1)
+                            val currentVersion = min(inVersion, 1)
 
-                                    JSONObject()
-                                        .put("version", currentVersion)
-                                        .put("threadLimit", 5)
-                                }
-
-                                "sendrequest" -> {
-                                    sendRequestFuture.complete(payload)
-                                    null
-                                }
-
-                                "status" -> {
-                                    statusFuture.complete(
-                                        Pair(
-                                            payload.optInt("type"), payload.optString("reason")
-                                        )
-                                    )
-                                    null
-                                }
-
-                                else -> {
-                                    null
-                                }
-                            }
-
-                            val ack = WebSocketMessage("ack", message.id, message.name, r)
-                            wsSession.send(Frame.Text(ack.toText()))
-                            true
+                            JSONObject()
+                                .put("version", currentVersion)
+                                .put("threadLimit", 5)
                         }
-                        downloadJob.onAwait {
-                            false
+
+                        "sendrequest" -> {
+                            sendRequestFuture.complete(payload)
+                            null
                         }
-                        statusFuture.onAwait { status ->
-                            if (status.first == 3 && status.second == "user refuse") {
-                                throw CancelledByUserException(true)
-                            }
-                            if (status.first == 1) {
-                                downloadJob.await()
-                                return@onAwait false
-                            }
-                            throw RuntimeException("Transfer terminated with $status")
+
+                        "status" -> {
+                            statusFuture.complete(
+                                Pair(
+                                    payload.optInt("type"), payload.optString("reason")
+                                )
+                            )
+                            null
+                        }
+
+                        else -> {
+                            null
                         }
                     }
 
-                    if (!run) {
-                        break
-                    }
+                    val ack = WebSocketMessage("ack", message.id, message.name, r)
+                    wsSession.send(Frame.Text(ack.toText()))
                 }
             }
         } finally {
@@ -1153,11 +1167,6 @@ class P2pReceiverService : BaseP2pService() {
             throw CancelledByUserException(false)
         }
     }
-
-    private fun hasCompletedResult(taskId: Int): Boolean =
-        IncomingTransferUiCoordinator.get(taskId)?.status.let {
-            it == IncomingTransferUiStatus.SUCCESS || it == IncomingTransferUiStatus.PARTIAL
-        }
 
     private suspend fun completeReceivedFiles(
         taskId: Int, files: List<ReceivedFile>, expectedFileCount: Int, contentIntent: PendingIntent?,

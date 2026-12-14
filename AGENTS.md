@@ -1,3 +1,8 @@
+# CatShare upstream review
+
+- Check [kmod-midori/CatShare](https://github.com/kmod-midori/CatShare) before starting each change and check again immediately before publishing a release. Follow the [upstream review procedure](docs/RELEASING.md#check-catshare-upstream) even if the previous check was earlier the same day.
+- Report relevant changes and any gaps in verification. An upstream review does not authorize merging code or changing the release scope.
+
 # APK signing
 
 - Every APK output must use the existing official Release signing identity. Never use debug or test signing, newly created or temporary keys, unsigned APKs, or signing fallbacks.
@@ -25,6 +30,11 @@ SIGNING_STORE_PASSWORD="$(/usr/bin/security find-generic-password -s easy-share-
 SIGNING_KEY_PASSWORD="$(/usr/bin/security find-generic-password -s easy-share-release-key -w)" \
 ./gradlew :app:assembleRelease --console=plain
 ```
+
+# Android device testing
+
+- Verify the named device and its unlocked state. Record its current screen timeout before hands-on testing. Set it to ten minutes (600000 ms) and verify the value. Every five minutes during testing, send a non-interactive user activity event and verify that the idle timer resets.
+- When testing ends, including on failure or cancellation, stop the keepalive and restore each device's original timeout. Read it back and report any failed restoration. Never bypass a lock or change authentication settings.
 
 # Pixel UI delivery
 

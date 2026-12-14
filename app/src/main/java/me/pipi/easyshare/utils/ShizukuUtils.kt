@@ -3,7 +3,6 @@ package me.pipi.easyshare.utils
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.os.IBinder
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
@@ -121,9 +120,7 @@ object ShizukuUtils {
 
     suspend fun getMacAddress(context: Context, name: String): String? {
         if (!AppSettings(context).enhancedModeEnabled) return null
-        if (context.checkSelfPermission("android.permission.LOCAL_MAC_ADDRESS") ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
+        if (context.hasLocalMacAddressPermission()) {
             return withContext(Dispatchers.IO) { nativeGetMacAddressByName(name) }
         }
 

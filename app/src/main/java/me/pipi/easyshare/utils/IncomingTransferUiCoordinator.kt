@@ -127,7 +127,9 @@ object IncomingTransferUiCoordinator {
         publish(
             current.copy(
                 status = IncomingTransferUiStatus.RECEIVING,
-                progress = progress.coerceIn(0, 99),
+                progress = if (stage == LiveStage.TRANSFERRING) {
+                    transferPercent(current.totalSize, progress, current.isText) ?: -1
+                } else progress.coerceIn(0, 99),
                 currentFileName = fileName?.takeIf { it.isNotBlank() } ?: current.currentFileName,
                 errorMessage = null,
                 stage = stage,

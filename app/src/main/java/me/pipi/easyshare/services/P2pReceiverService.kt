@@ -98,6 +98,8 @@ import me.pipi.easyshare.utils.NotificationUtils
 import me.pipi.easyshare.utils.TRANSFER_COMPLETION_DISPLAY_MILLIS
 import me.pipi.easyshare.utils.awaitTransferCompletionDisplay
 import me.pipi.easyshare.utils.ProgressCounter
+import me.pipi.easyshare.utils.transferPercent
+import me.pipi.easyshare.utils.transferredPercent
 import me.pipi.easyshare.utils.TAG
 import me.pipi.easyshare.utils.TransferLimitException
 import me.pipi.easyshare.utils.TransferLimits
@@ -192,9 +194,9 @@ class P2pReceiverService : BaseP2pService() {
             )
         }
 
-        val unconfirmedProgress = progress.coerceIn(0, 99)
+        val unconfirmedProgress = transferPercent(presentation?.totalSize ?: 0L, progress, isText)
         val shortText = when (stage) {
-            LiveStage.TRANSFERRING -> "$unconfirmedProgress%"
+            LiveStage.TRANSFERRING -> unconfirmedProgress?.let { "$it%" }
             LiveStage.INIT, LiveStage.PREPARING -> getString(R.string.stage_prep)
             LiveStage.HANDSHAKE -> getString(R.string.stage_conn)
             LiveStage.REQUESTED, LiveStage.WAITING_AUTH -> getString(R.string.stage_wait)
@@ -210,7 +212,7 @@ class P2pReceiverService : BaseP2pService() {
             stage = stage,
             isText = isText,
             progress = if (requestAccepted) stage.notificationProgress(unconfirmedProgress) else -1,
-            indeterminate = stage.hasIndeterminateProgress(userInitiated = requestAccepted),
+            indeterminate = stage.hasIndeterminateProgress(userInitiated = requestAccepted, percentKnown = unconfirmedProgress != null),
             shortCriticalText = shortText,
             priority = LiveUpdatePriority.CRITICAL,
             ongoing = stage != LiveStage.COMPLETED,
@@ -1025,15 +1027,10 @@ class P2pReceiverService : BaseP2pService() {
 
                         var currentProgress = 0
                         val progress = ProgressCounter(totalSize) { total, processed ->
-                            val percent = if (total > 0L) {
-                                (100.0 * processed / total).toInt().coerceIn(0, 100)
-                            } else {
-                                0
-                            }
-                            currentProgress = percent.coerceIn(0, 99)
+                            currentProgress = transferredPercent(total, processed)
                             IncomingTransferUiCoordinator.markReceiving(
                                 localTaskId,
-                                progress = percent,
+                                progress = currentProgress,
                                 fileName = currentFileName,
                             )
                         }

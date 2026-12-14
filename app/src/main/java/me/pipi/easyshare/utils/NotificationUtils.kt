@@ -97,11 +97,12 @@ enum class LiveStage {
             else -> attachmentSummary
         }
 
-    fun notificationProgress(actualProgress: Int): Int =
-        if (this == TRANSFERRING) actualProgress.coerceIn(0, 99) else -1
+    fun notificationProgress(actualProgress: Int?): Int =
+        if (this == TRANSFERRING && actualProgress != null) actualProgress.coerceIn(0, 99) else -1
 
-    fun hasIndeterminateProgress(userInitiated: Boolean): Boolean =
+    fun hasIndeterminateProgress(userInitiated: Boolean, percentKnown: Boolean = true): Boolean =
         userInitiated && when (this) {
+            TRANSFERRING -> !percentKnown
             INIT, PREPARING, HANDSHAKE, FINALIZING -> true
             else -> false
         }

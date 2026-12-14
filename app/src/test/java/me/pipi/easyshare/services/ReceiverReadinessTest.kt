@@ -1,10 +1,35 @@
 package me.pipi.easyshare.services
 
+import android.bluetooth.le.AdvertisingSetCallback.ADVERTISE_FAILED_INTERNAL_ERROR
+import android.bluetooth.le.AdvertisingSetCallback.ADVERTISE_FAILED_TOO_MANY_ADVERTISERS
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiverReadinessTest {
+    @Test
+    fun capacityRetriesAreBoundedAndKeepTheRegisteredService() {
+        val readiness = ReceiverReadiness()
+        assertFalse(readiness.serviceAdded())
+        assertEquals(2_000L, readiness.advertisingRetryDelay(ADVERTISE_FAILED_TOO_MANY_ADVERTISERS))
+        assertEquals(4_000L, readiness.advertisingRetryDelay(ADVERTISE_FAILED_TOO_MANY_ADVERTISERS))
+        assertNull(readiness.advertisingRetryDelay(ADVERTISE_FAILED_TOO_MANY_ADVERTISERS))
+        assertTrue(readiness.advertisingStarted())
+    }
+
+    @Test
+    fun noAutomaticRetryForOtherFailuresOrAfterSuccessOrStop() {
+        val readiness = ReceiverReadiness()
+        assertNull(readiness.advertisingRetryDelay(ADVERTISE_FAILED_INTERNAL_ERROR))
+        readiness.advertisingStarted()
+        assertNull(readiness.advertisingRetryDelay(ADVERTISE_FAILED_TOO_MANY_ADVERTISERS))
+        val stopped = ReceiverReadiness()
+        stopped.stop()
+        assertNull(stopped.advertisingRetryDelay(ADVERTISE_FAILED_TOO_MANY_ADVERTISERS))
+    }
+
     @Test
     fun advertisingSuccessWaitsForGattServiceAndPublishesOnlyOnce() {
         val readiness = ReceiverReadiness()

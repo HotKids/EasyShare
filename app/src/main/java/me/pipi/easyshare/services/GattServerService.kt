@@ -53,6 +53,7 @@ import me.pipi.easyshare.utils.DeviceUtils
 import me.pipi.easyshare.utils.IncomingPeerIdentity
 import me.pipi.easyshare.utils.JsonWithUnknownKeys
 import me.pipi.easyshare.utils.NotificationUtils
+import me.pipi.easyshare.utils.ReceiverStatus
 import me.pipi.easyshare.utils.ServiceState
 import me.pipi.easyshare.utils.ShizukuUtils
 import me.pipi.easyshare.utils.TAG
@@ -77,7 +78,13 @@ class GattServerService : Service() {
     // Serialize Bluetooth completion with destruction so late callbacks cannot publish readiness.
     private val mainHandler = Handler(Looper.getMainLooper())
     private val readiness = ReceiverReadiness()
-    private val startupTimeout = Runnable { failStartup("BLE receiver startup timed out") }
+    private var startupFailure = ReceiverStatus.STOPPED
+    private val startupTimeout = Runnable {
+        failStartup("BLE receiver startup timed out", reason = ReceiverStatus.TIMED_OUT)
+    }
+    private val retryAdvertising = Runnable {
+        if (!readiness.isStopped && !readiness.isReady) startAdv()
+    }
     private var peerScanner: BluetoothLeScanner? = null
     private var peerCollectionId = 0L
     @Volatile
@@ -96,22 +103,12 @@ class GattServerService : Service() {
     private val internalReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                ServiceState.ACTION_QUERY_RECEIVER_STATE -> {
-                    context.sendBroadcast(ServiceState.getUpdateIntent(readiness.isReady))
-                }
-
                 ServiceState.ACTION_STOP_SERVICE -> {
                     Log.i(GattServerService.TAG, "Received ACTION_STOP_SERVICE")
                     MyApplication.getInstance().setBackgroundReceiveEnabled(false)
                 }
 
-                MyApplication.ACTION_BACKGROUND_RECEIVE_CHANGED -> {
-                    if (checkNotificationPermission()) {
-                        NotificationManagerCompat.from(this@GattServerService).notify(
-                            NotificationUtils.ID_RECEIVER_READY, createNotification()
-                        )
-                    }
-                }
+                MyApplication.ACTION_BACKGROUND_RECEIVE_CHANGED -> refreshReadyNotification()
             }
         }
     }
@@ -129,7 +126,17 @@ class GattServerService : Service() {
                 } else if (status == ADVERTISE_SUCCESS && advertisingSet != null) {
                     if (readiness.advertisingStarted()) receiverReady()
                 } else {
-                    failStartup("Advertising failed: $status")
+                    val delay = readiness.advertisingRetryDelay(status)
+                    if (delay != null) {
+                        Log.i(TAG, "BLE advertiser capacity exhausted, retrying in $delay ms")
+                        MyApplication.getInstance().onReceiverRetrying()
+                        mainHandler.postDelayed(retryAdvertising, delay)
+                    } else {
+                        val reason = if (status == ADVERTISE_FAILED_TOO_MANY_ADVERTISERS) {
+                            ReceiverStatus.ADVERTISERS_FULL
+                        } else ReceiverStatus.BLUETOOTH_UNAVAILABLE
+                        failStartup("Advertising failed: $status", reason = reason)
+                    }
                 }
             }
         }
@@ -429,9 +436,8 @@ class GattServerService : Service() {
             }
             btAdvertiser = btAdapter.bluetoothLeAdvertiser
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize BT", e)
             NotificationUtils.showBluetoothToast(this)
-            stopSelf()
+            failStartup("Failed to initialize BT", e)
             return
         }
 
@@ -458,25 +464,53 @@ class GattServerService : Service() {
         }
 
         registerInternalBroadcastReceiver(internalReceiver, IntentFilter().apply {
-            addAction(ServiceState.ACTION_QUERY_RECEIVER_STATE)
             addAction(ServiceState.ACTION_STOP_SERVICE)
             addAction(MyApplication.ACTION_BACKGROUND_RECEIVE_CHANGED)
         })
         internalReceiverRegistered = true
         mainHandler.postDelayed(startupTimeout, RECEIVER_START_TIMEOUT_MS)
-        if (startAdv()) startPeerScan()
+        if (!startAdv() || !registerGatt()) return
+        startPeerScan()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun registerGatt(): Boolean {
+        return try {
+            val server = checkNotNull(btManager.openGattServer(this, gattServerCallback)) {
+                "GATT server unavailable"
+            }
+            gattServer = server
+            check(server.addService(buildGattService())) { "GATT service registration rejected" }
+            true
+        } catch (e: Exception) {
+            failStartup("Failed to register BLE receiver", e)
+            false
+        }
     }
 
     private fun receiverReady() {
         mainHandler.removeCallbacks(startupTimeout)
+        mainHandler.removeCallbacks(retryAdvertising)
         MyApplication.getInstance().onReceiverServiceStarted()
-        sendBroadcast(ServiceState.getUpdateIntent(true))
+        refreshReadyNotification()
     }
 
-    private fun failStartup(message: String, error: Exception? = null) {
+    private fun refreshReadyNotification() {
+        if (checkNotificationPermission()) {
+            NotificationManagerCompat.from(this).notify(NotificationUtils.ID_RECEIVER_READY, createNotification())
+        }
+    }
+
+    private fun failStartup(
+        message: String,
+        error: Exception? = null,
+        reason: ReceiverStatus = ReceiverStatus.BLUETOOTH_UNAVAILABLE,
+    ) {
         if (readiness.isStopped) return
         Log.e(TAG, message, error)
+        startupFailure = reason
         readiness.stop()
+        mainHandler.removeCallbacks(retryAdvertising)
         mainHandler.removeCallbacks(startupTimeout)
         stopSelf()
     }
@@ -491,8 +525,9 @@ class GattServerService : Service() {
 
         return NotificationCompat.Builder(this, NotificationUtils.readyChannelId(this))
             .setSmallIcon(R.drawable.ic_sync_alt)
-            .setContentTitle(getString(R.string.noti_receiver_title))
-            .setContentText(getString(R.string.discoverable_desc))
+            .setContentTitle(getString(if (readiness.isReady) R.string.noti_receiver_title else R.string.preparing_receive))
+            .setContentText(if (readiness.isReady) getString(R.string.discoverable_desc) else null)
+            .setOnlyAlertOnce(true)
             .setContentIntent(NotificationUtils.mainContentIntent(this))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .apply {
@@ -559,11 +594,6 @@ class GattServerService : Service() {
                 params, advData, scanRespData, null, null, 0, 0, advSetCallback
             )
 
-            val server = checkNotNull(btManager.openGattServer(this, gattServerCallback)) {
-                "GATT server unavailable"
-            }
-            gattServer = server
-            check(server.addService(buildGattService())) { "GATT service registration rejected" }
             true
         } catch (e: Exception) {
             failStartup("Failed to start BLE receiver", e)
@@ -601,6 +631,7 @@ class GattServerService : Service() {
     override fun onDestroy() {
         destroyed = true
         readiness.stop()
+        mainHandler.removeCallbacks(retryAdvertising)
         mainHandler.removeCallbacks(startupTimeout)
         IncomingPeerIdentity.stopCollection(peerCollectionId)
         try {
@@ -613,7 +644,6 @@ class GattServerService : Service() {
             unregisterReceiver(internalReceiver)
             internalReceiverRegistered = false
         }
-        sendBroadcast(ServiceState.getUpdateIntent(false))
 
         try {
             btAdvertiser?.stopAdvertisingSet(advSetCallback)
@@ -628,7 +658,7 @@ class GattServerService : Service() {
         gattServer = null
         pendingGattWrites.clear()
         super.onDestroy()
-        MyApplication.getInstance().onReceiverServiceStopped()
+        MyApplication.getInstance().onReceiverServiceStopped(startupFailure)
     }
 
     private fun updateMacAddress(mac: String) {

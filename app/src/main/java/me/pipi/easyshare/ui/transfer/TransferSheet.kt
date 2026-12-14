@@ -259,9 +259,10 @@ fun ColumnScope.TransferSheetContent(
                 TransferVisualState.FINALIZING)) {
             AttachmentVisual(attachmentKind)
         }
-        ProgressOrOutcome(visualState, progress)
-        if (visualState == TransferVisualState.PROGRESS) {
-            Text("${transferProgressValue(progress)}%", style = MaterialTheme.typography.bodyLarge,
+        val percent = transferProgressValue(progress)
+        ProgressOrOutcome(visualState, percent)
+        if (visualState == TransferVisualState.PROGRESS && percent != null) {
+            Text("$percent%", style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.clearAndSetSemantics {})
         }
     }
@@ -290,7 +291,7 @@ private fun AttachmentVisual(kind: AttachmentKind) {
 @Composable
 private fun BoxScope.ProgressOrOutcome(state: TransferVisualState, progress: Int?) {
     when (state) {
-        TransferVisualState.PROGRESS -> MaterialWavyProgressIndicator(transferProgressValue(progress))
+        TransferVisualState.PROGRESS -> MaterialWavyProgressIndicator(progress)
         TransferVisualState.CONNECTING, TransferVisualState.FINALIZING -> MaterialWavyProgressIndicator(null)
         else -> Unit
     }

@@ -1,5 +1,11 @@
 package me.pipi.easyshare.utils
 
+internal fun transferPercent(totalSize: Long, progress: Int, isText: Boolean): Int? =
+    if (totalSize > 0L && !isText) progress.coerceIn(0, 99) else null
+
+internal fun transferredPercent(total: Long, processed: Long): Int =
+    if (total > 0L) (100.0 * processed / total).toInt().coerceIn(0, 99) else -1
+
 class ProgressCounter(
     private val totalSize: Long,
     private val nowNanos: () -> Long = System::nanoTime,

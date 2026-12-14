@@ -1,5 +1,7 @@
 package me.pipi.easyshare.utils
 
+enum class ReceiverStatus { STOPPED, STARTING, RETRYING, READY, ADVERTISERS_FULL, BLUETOOTH_UNAVAILABLE, TIMED_OUT }
+
 internal class ReceiverPolicy {
     enum class Action { NONE, START, STOP }
     private enum class State { STOPPED, STARTING, RUNNING, STOPPING }

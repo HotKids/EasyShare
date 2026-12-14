@@ -28,14 +28,16 @@ val hasReleaseSigningCredentials =
 
 android {
     namespace = "me.pipi.easyshare"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "me.pipi.easyshare"
         minSdk = 31
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.0.4"
+        versionCode = 10
+        versionName = "1.0.5"
     }
 
     signingConfigs {

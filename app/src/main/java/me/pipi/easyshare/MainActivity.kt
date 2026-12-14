@@ -76,15 +76,18 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(this, R.string.permission_not_granted, Toast.LENGTH_LONG).show()
                         return@rememberLauncherForActivityResult
                     }
-                    state.receivePath
+                    val previousPath = state.receivePath
+                    viewModel.setReceivePath(uri)
+                    previousPath
                         ?.let(android.net.Uri::parse)
                         ?.takeIf { it != uri }
                         ?.let { oldUri ->
-                            runCatching {
+                            try {
                                 contentResolver.releasePersistableUriPermission(oldUri, grantFlags)
+                            } catch (_: SecurityException) {
+                                Log.w("ReceivePath", "Could not release the previous directory grant")
                             }
                         }
-                    viewModel.setReceivePath(uri)
                 }
 
                 MainScreen(

@@ -96,6 +96,8 @@ import me.pipi.easyshare.utils.NotificationUtils
 import me.pipi.easyshare.utils.TRANSFER_COMPLETION_DISPLAY_MILLIS
 import me.pipi.easyshare.utils.awaitTransferCompletionDisplay
 import me.pipi.easyshare.utils.ProgressCounter
+import me.pipi.easyshare.utils.transferPercent
+import me.pipi.easyshare.utils.transferredPercent
 import me.pipi.easyshare.utils.ShizukuUtils
 import me.pipi.easyshare.utils.TAG
 import me.pipi.easyshare.utils.TransferUiCoordinator
@@ -217,7 +219,9 @@ class P2pSenderService : BaseP2pService() {
         val currentStatus = TransferUiCoordinator.states.value[task.device.id]?.status
         if (currentStatus != null && currentStatus != TransferUiStatus.WAITING &&
             currentStatus != TransferUiStatus.SENDING) return
-        val unconfirmedProgress = progress.coerceIn(0, 99)
+        val isText = task.files.singleOrNull()?.textContent != null
+        val totalSize = task.files.sumOf { it.size }
+        val unconfirmedProgress = transferPercent(totalSize, progress, isText)
         currentDeviceId?.let { deviceId ->
             val uiStatus = when (stage) {
                 LiveStage.INIT,
@@ -237,7 +241,7 @@ class P2pSenderService : BaseP2pService() {
                     deviceId = deviceId,
                     status = uiStatus,
                     progress = when (stage) {
-                        LiveStage.TRANSFERRING -> unconfirmedProgress
+                        LiveStage.TRANSFERRING -> unconfirmedProgress ?: -1
                         LiveStage.FINALIZING -> 99
                         LiveStage.COMPLETED -> 100
                         else -> 0
@@ -266,10 +270,9 @@ class P2pSenderService : BaseP2pService() {
             )
         } else null
 
-        val isText = task.files.singleOrNull()?.textContent != null
         val mainCopyOnly = stage.usesSingleLineFileCopy(isText)
         val title = getString(stage.titleResource(sending = true)).let {
-            if (mainCopyOnly) TransferCopy.withSize(this, it, task.files.sumOf { file -> file.size }, isText)
+            if (mainCopyOnly) TransferCopy.withSize(this, it, totalSize, isText)
             else it
         }
         val attachmentSummary = if (isText) getString(R.string.shared_text) else {
@@ -284,7 +287,7 @@ class P2pSenderService : BaseP2pService() {
         )
 
         val shortText = when (stage) {
-            LiveStage.TRANSFERRING -> "$unconfirmedProgress%"
+            LiveStage.TRANSFERRING -> unconfirmedProgress?.let { "$it%" }
             LiveStage.INIT, LiveStage.PREPARING -> getString(R.string.stage_prep)
             LiveStage.HANDSHAKE -> getString(R.string.stage_conn)
             LiveStage.REQUESTED, LiveStage.WAITING_AUTH -> getString(R.string.stage_wait)
@@ -301,7 +304,7 @@ class P2pSenderService : BaseP2pService() {
             stage = stage,
             isText = isText,
             progress = stage.notificationProgress(unconfirmedProgress),
-            indeterminate = stage.hasIndeterminateProgress(userInitiated = true),
+            indeterminate = stage.hasIndeterminateProgress(userInitiated = true, percentKnown = unconfirmedProgress != null),
             shortCriticalText = shortText,
             priority = LiveUpdatePriority.CRITICAL,
             ongoing = stage != LiveStage.COMPLETED,
@@ -722,11 +725,7 @@ class P2pSenderService : BaseP2pService() {
                     var processedSize = 0L
                     var currentFileName: String? = null
                     val progress = ProgressCounter(totalSize) { total, processed ->
-                        val percent = if (total > 0L) {
-                            (100.0 * processed / total).toInt().coerceIn(0, 100)
-                        } else {
-                            0
-                        }
+                        val percent = transferredPercent(total, processed)
                         updateStage(
                             task,
                             LiveStage.TRANSFERRING,

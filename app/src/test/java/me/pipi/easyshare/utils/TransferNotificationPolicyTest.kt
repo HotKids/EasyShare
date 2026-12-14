@@ -10,6 +10,16 @@ import org.junit.Test
 
 class TransferNotificationPolicyTest {
     @Test
+    fun unknownSizeShowsAnIndeterminateBarOnlyForAnAcceptedTransfer() {
+        val stage = LiveStage.TRANSFERRING
+        assertEquals(-1, stage.notificationProgress(null))
+        assertTrue(stage.hasIndeterminateProgress(userInitiated = true, percentKnown = false))
+        assertFalse(stage.hasIndeterminateProgress(userInitiated = false, percentKnown = false))
+        assertFalse(LiveStage.COMPLETED.hasIndeterminateProgress(userInitiated = true, percentKnown = false))
+        assertEquals(0, stage.notificationProgress(0))
+    }
+
+    @Test
     fun visibleSheetSuppressesTheLivePopupAndAlertsWithoutChangingTheTransfer() {
         val request = LiveUpdateState(taskKey = "receive:7", stage = LiveStage.WAITING_AUTH,
             promoted = true, silent = false, alertOnlyOnce = false)

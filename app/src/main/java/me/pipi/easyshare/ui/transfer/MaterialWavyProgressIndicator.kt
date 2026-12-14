@@ -18,7 +18,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import me.pipi.easyshare.R
 
-internal fun transferProgressValue(progress: Int?): Int = (progress ?: 0).coerceIn(0, 99)
+internal fun transferProgressValue(progress: Int?): Int? = progress?.takeIf { it >= 0 }?.coerceAtMost(99)
 
 @Composable
 internal fun MaterialWavyProgressIndicator(progress: Int?) {
@@ -26,17 +26,17 @@ internal fun MaterialWavyProgressIndicator(progress: Int?) {
     val activeColor = MaterialTheme.colorScheme.primary.toArgb()
     val trackColor = MaterialTheme.colorScheme.secondaryContainer.toArgb()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val semantics = if (progress == null) Modifier.progressSemantics() else Modifier.progressSemantics(value / 100f)
+    val semantics = if (value == null) Modifier.progressSemantics() else Modifier.progressSemantics(value / 100f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val diameter = with(LocalDensity.current) { minOf(maxWidth, maxHeight).roundToPx() }
-        key(progress == null, lifecycle) {
+        key(value == null, lifecycle) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().then(semantics),
                 factory = { context ->
                     val indicator = (LayoutInflater.from(context).inflate(R.layout.transfer_wavy_progress, FrameLayout(context), false)
                         as CircularProgressIndicator).apply {
                         max = 100
-                        isIndeterminate = progress == null
+                        isIndeterminate = value == null
                     }
                     val observer = object : DefaultLifecycleObserver {
                         override fun onStart(owner: LifecycleOwner) {
@@ -61,7 +61,7 @@ internal fun MaterialWavyProgressIndicator(progress: Int?) {
                     indicator.indicatorSize = diameter
                     indicator.setIndicatorColor(activeColor)
                     indicator.trackColor = trackColor
-                    if (progress != null) indicator.setProgressCompat(value, true)
+                    if (value != null) indicator.setProgressCompat(value, true)
                 },
             )
         }

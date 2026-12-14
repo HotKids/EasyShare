@@ -13,10 +13,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import me.pipi.easyshare.services.GattServerService
 import me.pipi.easyshare.utils.INTERNAL_BROADCAST_PERMISSION
 import me.pipi.easyshare.utils.NotificationUtils
 import me.pipi.easyshare.utils.ReceiverPolicy
+import me.pipi.easyshare.utils.ReceiverStatus
 import me.pipi.easyshare.utils.ServiceState
 import me.pipi.easyshare.utils.TAG
 import me.pipi.easyshare.utils.checkBluetoothPermissions
@@ -32,8 +35,8 @@ class MyApplication : Application() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val receiverPolicy = ReceiverPolicy()
     private val reconcileAfterBackground = Runnable { reconcileReceiver() }
-    var receiverRunning = false
-        private set
+    private val _receiverStatus = MutableStateFlow(ReceiverStatus.STOPPED)
+    val receiverStatus = _receiverStatus.asStateFlow()
 
     override fun onCreate() {
         super.onCreate()
@@ -144,9 +147,10 @@ class MyApplication : Application() {
             available = available,
         )) {
             ReceiverPolicy.Action.START -> try {
+                _receiverStatus.value = ReceiverStatus.STARTING
                 checkNotNull(startService(GattServerService.getIntent(this)))
             } catch (error: Exception) {
-                receiverPolicy.serviceStopped()
+                onReceiverServiceStopped()
                 Log.w(TAG, "Failed to start receiving service", error)
             }
             ReceiverPolicy.Action.STOP -> {
@@ -158,15 +162,20 @@ class MyApplication : Application() {
         }
     }
 
+    fun onReceiverRetrying() {
+        _receiverStatus.value = ReceiverStatus.RETRYING
+    }
+
     fun onReceiverServiceStarted() {
-        receiverRunning = true
+        _receiverStatus.value = ReceiverStatus.READY
         receiverPolicy.serviceStarted()
         reconcileReceiver()
     }
 
-    fun onReceiverServiceStopped() {
-        receiverRunning = false
-        if (receiverPolicy.serviceStopped()) mainHandler.post { reconcileReceiver() }
+    fun onReceiverServiceStopped(reason: ReceiverStatus = ReceiverStatus.STOPPED) {
+        val expected = receiverPolicy.serviceStopped()
+        _receiverStatus.value = if (expected) ReceiverStatus.STOPPED else reason
+        if (expected) mainHandler.post { reconcileReceiver() }
     }
 
     companion object {

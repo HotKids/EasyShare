@@ -51,8 +51,13 @@ object DeviceName {
         } catch (e: Exception) {
             null
         } finally {
-            runCatching { process.outputStream.close() }
-            runCatching { process.errorStream.close() }
+            for (stream in listOf(process.outputStream, process.errorStream)) {
+                try {
+                    stream.close()
+                } catch (_: java.io.IOException) {
+                    android.util.Log.w("DeviceName", "Could not close a getprop stream")
+                }
+            }
             if (!runCatching { process.waitFor(250, TimeUnit.MILLISECONDS) }.getOrDefault(false)) {
                 process.destroy()
             }

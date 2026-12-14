@@ -53,7 +53,14 @@
     <string name="device_name_empty">请输入设备名称</string>
     <string name="device_name_too_long">设备名称过长</string>
     <string name="home_receive_permissions_required">%1$s · 请授予权限后接收</string>
-    <string name="home_receive_not_ready">%1$s · 尚未就绪，点按重试</string>
+    <string name="home_receive_not_ready">%1$s · 接收服务未启动</string>
+    <string name="home_receive_starting">%1$s · 正在准备接收</string>
+    <string name="home_receive_retrying">%1$s · 蓝牙广播已满，正在重试</string>
+    <string name="home_receive_advertisers_full">%1$s · 蓝牙广播资源已满</string>
+    <string name="home_receive_bluetooth_unavailable">%1$s · 蓝牙服务暂不可用</string>
+    <string name="home_receive_timeout">%1$s · 接收服务启动超时</string>
+    <string name="home_receive_settings">设置</string>
+    <string name="home_receive_allow">授权</string>
     <string name="nearby_scan_failed">设备发现失败，请检查蓝牙和权限后重试</string>
     <string name="retry">重试</string>
     <string name="log_capture_failed">调试日志生成失败</string>

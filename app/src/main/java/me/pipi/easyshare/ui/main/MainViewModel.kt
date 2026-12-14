@@ -26,7 +26,7 @@ import me.pipi.easyshare.utils.DeviceUtils
 import me.pipi.easyshare.utils.IncomingTransferUiCoordinator
 import me.pipi.easyshare.utils.LiveUpdateCoordinator
 import me.pipi.easyshare.utils.TransferUiCoordinator
-import me.pipi.easyshare.utils.ServiceState
+import me.pipi.easyshare.utils.ReceiverStatus
 import me.pipi.easyshare.utils.ShizukuUtils
 import me.pipi.easyshare.utils.TAG
 import me.pipi.easyshare.utils.getReceiverFlags
@@ -36,7 +36,7 @@ import rikka.shizuku.Shizuku
 
 data class MainUiState(
     val receiverEnabled: Boolean = false,
-    val receiverRunning: Boolean = false,
+    val receiverStatus: ReceiverStatus = ReceiverStatus.STOPPED,
     val wifiEnabled: Boolean = false,
     val bluetoothEnabled: Boolean = false,
     val receivePermissionsGranted: Boolean = false,
@@ -60,7 +60,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(
         MainUiState(
             receiverEnabled = settings.backgroundReceiveEnabled,
-            receiverRunning = MyApplication.getInstance().receiverRunning,
+            receiverStatus = MyApplication.getInstance().receiverStatus.value,
             wifiEnabled = isWifiEnabled(),
             bluetoothEnabled = isBluetoothEnabled(),
             receivePermissionsGranted = context.missingTransferPermissions(includeNotifications = true).isEmpty(),
@@ -77,11 +77,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val appStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                ServiceState.ACTION_UPDATE_RECEIVER_STATE -> {
-                    _state.value = _state.value.copy(
-                        receiverRunning = intent.getBooleanExtra("isRunning", false)
-                    )
-                }
                 MyApplication.ACTION_BACKGROUND_RECEIVE_CHANGED -> {
                     _state.value = _state.value.copy(
                         receiverEnabled = settings.backgroundReceiveEnabled
@@ -145,6 +140,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            MyApplication.getInstance().receiverStatus.collect { status ->
+                _state.value = _state.value.copy(receiverStatus = status)
+            }
+        }
+        viewModelScope.launch {
             combine(
                 LiveUpdateCoordinator.state,
                 IncomingTransferUiCoordinator.states,
@@ -157,7 +157,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         context.registerInternalBroadcastReceiver(
             appStateReceiver,
             IntentFilter().apply {
-                addAction(ServiceState.ACTION_UPDATE_RECEIVER_STATE)
                 addAction(MyApplication.ACTION_BUSY_CHANGED)
                 addAction(MyApplication.ACTION_BACKGROUND_RECEIVE_CHANGED)
             },
@@ -175,7 +174,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
-        context.sendBroadcast(ServiceState.getQueryIntent())
     }
 
     fun setReceiverEnabled(enabled: Boolean) {
@@ -189,7 +187,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             wifiEnabled = isWifiEnabled(),
             bluetoothEnabled = isBluetoothEnabled(),
             receivePermissionsGranted = context.missingTransferPermissions(includeNotifications = true).isEmpty(),
-            receiverRunning = MyApplication.getInstance().receiverRunning,
+            receiverStatus = MyApplication.getInstance().receiverStatus.value,
         )
     }
 

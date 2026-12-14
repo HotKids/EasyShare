@@ -49,7 +49,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -191,6 +193,7 @@ fun MainScreen(
                 title = stringResource(R.string.capture_logs),
                 summary = stringResource(R.string.capture_logs_desc),
                 onClick = onCaptureLogs,
+                trailing = { Icon(painterResource(R.drawable.ic_share), contentDescription = null) },
             )
         }
     }
@@ -287,7 +290,7 @@ private fun AllianceIntroduction(availableHeightDp: Float) {
         AllianceHero(availableHeightDp)
         Text(
             text = stringResource(R.string.compatibility_summary),
-            modifier = Modifier.fillMaxWidth().padding(vertical = if (availableHeightDp < 480f) 12.dp else 28.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = homeHeroSpacing(availableHeightDp).dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -305,7 +308,7 @@ private fun LocalDeviceCard(
 ) {
     val brandId = state.effectiveBrandId
     val transferStatus = state.transferStatus
-    val canRecoverReceive = transferStatus == null && homeReceiveRecovery(state) != HomeReceiveRecovery.NONE
+    val recovery = if (transferStatus == null) homeReceiveRecovery(state) else HomeReceiveRecovery.NONE
     val darkTheme = isSystemInDarkTheme()
     val colorRoles = remember(brandId, darkTheme) { brandCardColorRoles(brandId, darkTheme) }
     val contentColor = Color(colorRoles.onAccentContainer)
@@ -330,7 +333,7 @@ private fun LocalDeviceCard(
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = HomeItemMinHeight)
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (recovery == HomeReceiveRecovery.NONE) 18.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -350,11 +353,13 @@ private fun LocalDeviceCard(
             }
             Column(
                 Modifier.weight(1f).heightIn(min = 60.dp)
-                    .then(if (!canRecoverReceive) Modifier.clip(RoundedCornerShape(16.dp)).clickable(
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(
                         role = Role.Button,
                         onClickLabel = stringResource(R.string.device_name),
                         onClick = onNameClick,
-                    ).semantics {
+                    )
+                    .semantics {
                         stateDescription = statusText
                         val progress = transferStatus?.progress
                         if (progress != null) {
@@ -362,37 +367,28 @@ private fun LocalDeviceCard(
                         } else {
                             liveRegion = LiveRegionMode.Polite
                         }
-                    } else Modifier),
-                verticalArrangement = Arrangement.Center,
+                    },
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             ) {
-                Box(
-                    Modifier.fillMaxWidth().then(if (canRecoverReceive) Modifier.heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp)).clickable(
-                        role = Role.Button,
-                        onClickLabel = stringResource(R.string.device_name),
-                        onClick = onNameClick,
-                    ) else Modifier),
-                    contentAlignment = Alignment.CenterStart,
+                Text(state.deviceName, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = statusText,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (recovery != HomeReceiveRecovery.NONE) {
+                TextButton(
+                    onClick = onRecoverReceive,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
-                    Text(state.deviceName, style = MaterialTheme.typography.titleMedium)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        .then(if (canRecoverReceive) Modifier.heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onRecoverReceive)
-                            .semantics(mergeDescendants = true) {
-                                liveRegion = LiveRegionMode.Polite
-                            }
-                        else Modifier.clearAndSetSemantics {}),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(statusText, modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium, color = contentColor)
-                    if (canRecoverReceive) {
-                        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null,
-                            modifier = Modifier.size(20.dp))
+                    val action = when (recovery) {
+                        HomeReceiveRecovery.RETRY -> R.string.retry
+                        HomeReceiveRecovery.PERMISSIONS -> R.string.home_receive_allow
+                        else -> R.string.home_receive_settings
                     }
+                    Text(stringResource(action), color = contentColor)
                 }
             }
         }
@@ -404,46 +400,14 @@ internal fun brandCardColorRoles(brandId: Int, darkTheme: Boolean): ColorRoles =
 
 @Composable
 private fun ReceiveFilesCard(state: MainUiState, onReceiverChanged: (Boolean) -> Unit) {
-    val receiveFilesLabel = stringResource(R.string.receiver_switch_title)
-    val darkTheme = isSystemInDarkTheme()
-    // The high-contrast monochrome scheme makes primaryContainer nearly black even in light mode.
-    val containerColor = colorResource(if (darkTheme) android.R.color.system_accent1_700 else android.R.color.system_accent1_100)
-    val contentColor = colorResource(if (darkTheme) android.R.color.system_accent1_50 else android.R.color.system_accent1_900)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-        ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = HomeItemMinHeight)
-                .toggleable(
-                    value = state.receiverEnabled,
-                    role = Role.Switch,
-                    onValueChange = onReceiverChanged,
-                )
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = receiveFilesLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = stringResource(R.string.receiver_switch_summary),
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            Switch(
-                checked = state.receiverEnabled,
-                onCheckedChange = null,
-            )
-        }
+    SettingsCard {
+        NativeSettingItem(
+            title = stringResource(R.string.receiver_switch_title),
+            summary = stringResource(R.string.receiver_switch_summary),
+            checked = state.receiverEnabled,
+            onClick = { onReceiverChanged(!state.receiverEnabled) },
+            trailing = { Switch(checked = state.receiverEnabled, onCheckedChange = null) },
+        )
     }
 }
 
@@ -584,9 +548,16 @@ private fun AllianceHero(availableHeightDp: Float) {
 internal fun homeHeroArtworkScale(widthDp: Float, availableHeightDp: Float): Float {
     val widthScale = (widthDp / 264f).coerceIn(0f, 1f)
     // Short windows reserve the rest of the viewport for identity and receive controls.
-    val heightScale = if (availableHeightDp < 480f) (availableHeightDp / 3f / 312f).coerceAtLeast(0f) else 1f
+    val heightScale = if (availableHeightDp < 480f) {
+        (availableHeightDp / 3f / 312f).coerceAtLeast(0f)
+    } else {
+        (availableHeightDp / 720f).coerceIn(0.9f, 1f)
+    }
     return minOf(widthScale, heightScale)
 }
+
+internal fun homeHeroSpacing(availableHeightDp: Float): Float =
+    if (availableHeightDp < 480f) 12f else (28f - (720f - availableHeightDp) / 6f).coerceIn(16f, 28f)
 
 internal fun heroAnimationColorMatrix(color: Int, darkTheme: Boolean): FloatArray {
     // The PAG variants embed near-white and slate artwork with different base tones.
@@ -726,7 +697,10 @@ private fun HomeSettingsSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,

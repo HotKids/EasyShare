@@ -31,6 +31,12 @@
 # interoperability with alliance devices.
 -keep class me.pipi.easyshare.** { *; }
 -keep class org.libpag.** { *; }
+# Netty uses its Android path without JVM Flight Recorder, ProcessHandle or FFM.
+-assumevalues class io.netty.util.internal.PlatformDependent {
+    public static boolean isAndroid() return true;
+    public static int javaVersion() return 6;
+    public static boolean isJfrEnabled() return false;
+}
 # Optional LZF/LZ4 decoders and their factories are not installed in the transfer pipelines.
 -keep class !io.netty.handler.codec.compression.LzfDecompressor,
     !io.netty.handler.codec.compression.LzfDecompressor$*,
@@ -38,6 +44,15 @@
     !io.netty.handler.codec.compression.Lz4FrameDecoder$*,
     !io.netty.handler.codec.compression.Lz4FrameDecompressor,
     !io.netty.handler.codec.compression.Lz4FrameDecompressor$*,
+    !io.netty.util.internal.CleanerJava24Linker**,
+    !io.netty.util.internal.CleanerJava25**,
+    !io.netty.channel.DefaultChannelId$ProcessHandlePid,
+    !io.netty.buffer.JfrEventRegistration,
+    !io.netty.buffer.*Event,
+    !io.netty.util.internal.PlatformDependent,
+    !io.netty.channel.DefaultChannelId,
+    !io.netty.buffer.AdaptivePoolingAllocator,
+    !io.netty.buffer.PooledByteBufAllocator,
     io.netty.** { *; }
 -keep class io.ktor.** { *; }
 -keep class kotlinx.coroutines.** { *; }

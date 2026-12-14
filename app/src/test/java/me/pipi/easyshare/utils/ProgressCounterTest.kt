@@ -8,6 +8,23 @@ import org.junit.Test
 
 class ProgressCounterTest {
     @Test
+    fun byteProgressReservesCompletionForThePeerAndHidesUnknownTotals() {
+        assertEquals(-1, transferredPercent(0L, 700L))
+        assertEquals(0, transferredPercent(100L, 0L))
+        assertEquals(57, transferredPercent(200L, 114L))
+        assertEquals(99, transferredPercent(Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test
+    fun noPercentageForTextOrUnknownSizeEvenBeforeTheFirstByteCallback() {
+        assertEquals(null, transferPercent(0L, 0, false))
+        assertEquals(null, transferPercent(-1L, 80, false))
+        assertEquals(null, transferPercent(52L, 90, true))
+        assertEquals(0, transferPercent(1L, 0, false))
+        assertEquals(99, transferPercent(1L, 100, false))
+    }
+
+    @Test
     fun reportsImmediatelyThenThrottlesForOneSecond() = runBlocking {
         var now = 10L
         val updates = mutableListOf<Long>()

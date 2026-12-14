@@ -1,8 +1,8 @@
 # Easy Share UI and transfer contract
 
 This document records the current UI implementation on local `main`.
-The approved application version is `1.0.1` (`versionCode = 6`). Integration does not
-authorize a remote push, publication, or key replacement.
+The application version is defined in `app/build.gradle.kts`. Integration does
+not authorize a remote push, publication, or key replacement.
 Builds use only the Release variant and the existing official signing key.
 Missing signing inputs fail packaging; tests and compilation remain available.
 Universal and arm64 APKs are generated and signed together by Gradle ABI splits;
@@ -10,9 +10,10 @@ CI does not unpack, modify, or re-sign either output.
 
 ## Home and settings
 
-- Preserve the approved dynamic-color hero artwork, size, and spacing in regular
-  portrait windows. Below 480 dp of available height, limit artwork to one third
-  of that height and reduce its explanation spacing to keep controls reachable.
+- Preserve the dynamic-color hero and its aspect ratio. At 720 dp of available
+  height the artwork is 312 dp high. Keep at least 90% of that height down to
+  480 dp, subject to width constraints. Tighten caption padding from 28 to
+  16 dp. Below 480 dp, cap artwork at one third of the available height.
 - Keep all settings on Home. The six settings rows share an 84 dp minimum height
   and can grow for larger text. Group enhanced mode with secure transfer, and
   save location with debug logs.
@@ -20,8 +21,12 @@ CI does not unpack, modify, or re-sign either output.
   uses the existing Google artwork; the device card follows the brand color.
 - Show `brand · current state` in the device card. Idle readiness depends on
   permissions, Bluetooth, Wi-Fi, and confirmed advertising/GATT readiness, not
-  the background-reception toggle. Show a recovery action in the same position
-  when unavailable. Do not add a separate transfer-status row to Home.
+  the background-reception toggle. Keep the recovery button separate from
+  device editing. Retry exhausted advertising capacity after 2 and 4 seconds
+  within the startup deadline, keeping GATT and the peer scan intact.
+  After exhaustion, show the reason and offer a manual retry.
+- Use the settings surface for background reception. Show a share icon for
+  logs and a chevron for the save location.
 - Foreground reception remains available when background reception is off.
   Do not add an overlay-permission flow for the foreground half sheet.
 - Use the approved localized copy, Material typography roles, 12 dp separation
@@ -124,8 +129,10 @@ Material colors, dynamic palette, device artwork and task owners.
 - Discovery failures show Retry in the existing sheet and preserve the selected
   files. Explanations that duplicate the primary status are omitted.
 - Retain the existing lifecycle-managed MDC 1.14 circular wavy indicator for
-  active byte progress and finalization. Only accepted transfer progress shows
-  a percentage, capped at 99 until the completion receipt/persistence boundary.
+  active byte progress and finalization. Show percentages only for accepted
+  file transfers with a known positive total, capped at 99 until confirmation.
+  Indeterminate transfers show an animated indicator without a percentage
+  in sheets and notifications, and keep the stage label on Home.
   Connecting's approved file preview has no fake byte progress. System
   notifications retain the existing native progress templates.
 - Announce state/explanation changes via polite live regions; percentage text

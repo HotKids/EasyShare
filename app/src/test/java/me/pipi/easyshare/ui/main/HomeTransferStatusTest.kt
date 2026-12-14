@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.pipi.easyshare.R
+import me.pipi.easyshare.utils.ReceiverStatus
 import me.pipi.easyshare.models.IncomingTransferUiState
 import me.pipi.easyshare.models.IncomingTransferUiStatus
 import me.pipi.easyshare.models.LiveUpdateState
@@ -90,6 +91,15 @@ class HomeTransferStatusTest {
     }
 
     @Test
+    fun indeterminateTransferRemainsVisibleWithoutAPercentage() {
+        assertEquals(HomeTransferStatus(R.string.home_status_sending),
+            homeTransferStatus(live(true, LiveStage.TRANSFERRING), emptyMap(), emptyMap()))
+        val receiving = incoming(IncomingTransferUiStatus.RECEIVING, LiveStage.TRANSFERRING, -1)
+        assertEquals(HomeTransferStatus(R.string.home_status_receiving), homeTransferStatus(
+            live(false, LiveStage.TRANSFERRING, 0), mapOf(7 to receiving), emptyMap()))
+    }
+
+    @Test
     fun textNeverHasAFilePercentageAndFileProgressIsBoundedBelowCompletion() {
         listOf(true, false).forEach { sending ->
             assertEquals(HomeTransferStatus(if (sending) R.string.home_status_sending else R.string.home_status_receiving),
@@ -160,7 +170,7 @@ class HomeTransferStatusTest {
         assertEquals(IncomingRequestDecision.TIMED_OUT,
             IncomingTransferUiCoordinator.awaitDecision(7, nowMillis = 201L))
         assertNull(projection.first())
-        val ready = MainUiState(wifiEnabled = true, bluetoothEnabled = true, receiverRunning = true,
+        val ready = MainUiState(wifiEnabled = true, bluetoothEnabled = true, receiverStatus = ReceiverStatus.READY,
             receivePermissionsGranted = true)
         assertEquals(R.string.brand_receive_ready, receiveAvailabilityText(ready))
         assertEquals(R.string.brand_receive_bluetooth_off, receiveAvailabilityText(ready.copy(bluetoothEnabled = false)))

@@ -54,7 +54,14 @@
     <string name="device_name_empty">Enter a device name</string>
     <string name="device_name_too_long">Device name is too long</string>
     <string name="home_receive_permissions_required">%1$s · Allow permissions to receive</string>
-    <string name="home_receive_not_ready">%1$s · Not ready to receive. Tap to retry</string>
+    <string name="home_receive_not_ready">%1$s · Receiver unavailable</string>
+    <string name="home_receive_starting">%1$s · Preparing to receive</string>
+    <string name="home_receive_retrying">%1$s · Bluetooth advertising slots full. Retrying…</string>
+    <string name="home_receive_advertisers_full">%1$s · Bluetooth advertising slots full</string>
+    <string name="home_receive_bluetooth_unavailable">%1$s · Bluetooth service unavailable</string>
+    <string name="home_receive_timeout">%1$s · Receiver startup timed out</string>
+    <string name="home_receive_settings">Settings</string>
+    <string name="home_receive_allow">Allow</string>
     <string name="nearby_scan_failed">Device discovery failed. Check Bluetooth and permissions, then try again.</string>
     <string name="retry">Retry</string>
     <string name="log_capture_failed">Debug log creation failed</string>

@@ -138,6 +138,16 @@ class TransferPresentationTest {
     }
 
     @Test
+    fun unknownIncomingSizeCannotClaimAnyPercentage() {
+        IncomingTransferUiCoordinator.publish(IncomingTransferUiState(1, "peer", null, "video.mp4", 1, 0L,
+            IncomingTransferUiStatus.REQUESTED))
+        IncomingTransferUiCoordinator.markReceiving(1, progress = 0)
+        assertEquals(-1, IncomingTransferUiCoordinator.get(1)!!.progress)
+        IncomingTransferUiCoordinator.markReceiving(1, progress = 100)
+        assertEquals(-1, IncomingTransferUiCoordinator.get(1)!!.progress)
+    }
+
+    @Test
     fun receiveProgressPreservesOriginalTaskIdentityAndCannotClaimCompletion() {
         IncomingTransferUiCoordinator.publish(IncomingTransferUiState(1, "peer", null, "first.jpg", 10, 100,
             IncomingTransferUiStatus.REQUESTED))

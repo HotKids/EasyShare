@@ -14,6 +14,10 @@ CI does not unpack, modify, or re-sign either output.
   height the artwork is 312 dp high. Keep at least 90% of that height down to
   480 dp, subject to width constraints. Tighten caption padding from 28 to
   16 dp. Below 480 dp, cap artwork at one third of the available height.
+- Keep the light animation's paper shading and theme tint on separate render
+  layers. Check both moving sheets in full-resolution device captures, including
+  the curled tips and the upper edges. The printed lines should stay visible
+  without a dark outline. Matrix tests alone cannot verify layer composition.
 - Keep all settings on Home. The six settings rows share an 84 dp minimum height
   and can grow for larger text. Group enhanced mode with secure transfer, and
   save location with debug logs.
@@ -25,8 +29,9 @@ CI does not unpack, modify, or re-sign either output.
   device editing. Retry exhausted advertising capacity after 2 and 4 seconds
   within the startup deadline, keeping GATT and the peer scan intact.
   After exhaustion, show the reason and offer a manual retry.
-- Use the settings surface for background reception. Show a share icon for
-  logs and a chevron for the save location.
+- Use the settings surface for background reception. Center the 24 dp
+  Material Symbols Rounded folder and share icons on the switch axis.
+  Keep the whole row as the only interactive target.
 - Foreground reception remains available when background reception is off.
   Do not add an overlay-permission flow for the foreground half sheet.
 - Use the approved localized copy, Material typography roles, 12 dp separation

@@ -2,6 +2,7 @@ package me.pipi.easyshare.ui.main
 
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
+import androidx.annotation.DrawableRes
 import androidx.core.net.toUri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -96,6 +97,8 @@ import me.pipi.easyshare.ui.transfer.EasyShareSheetContainer
 import me.pipi.easyshare.utils.DeviceUtils
 
 private val HomeItemMinHeight = 84.dp
+// Material 3 SwitchTokens.TrackWidth is internal. Keep action glyphs on the switch axis.
+private val HomeTrailingWidth = 52.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -187,13 +190,14 @@ fun MainScreen(
                 title = stringResource(R.string.download_path),
                 summary = receivePath,
                 onClick = onChooseReceivePath,
+                trailing = { SettingActionIcon(R.drawable.ic_folder) },
             )
             SettingDivider()
             NativeSettingItem(
                 title = stringResource(R.string.capture_logs),
                 summary = stringResource(R.string.capture_logs_desc),
                 onClick = onCaptureLogs,
-                trailing = { Icon(painterResource(R.drawable.ic_share), contentDescription = null) },
+                trailing = { SettingActionIcon(R.drawable.ic_share) },
             )
         }
     }
@@ -438,7 +442,7 @@ private fun NativeSettingItem(
     onClick: () -> Unit,
     enabled: Boolean = true,
     checked: Boolean? = null,
-    trailing: (@Composable () -> Unit)? = null,
+    trailing: @Composable () -> Unit,
 ) {
     val interactionModifier = if (checked != null) {
         Modifier.toggleable(
@@ -474,15 +478,19 @@ private fun NativeSettingItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (trailing != null) {
+        Box(Modifier.width(HomeTrailingWidth), contentAlignment = Alignment.Center) {
             trailing()
-        } else {
-            Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-            )
         }
     }
+}
+
+@Composable
+private fun SettingActionIcon(@DrawableRes icon: Int) {
+    Icon(
+        painter = painterResource(icon),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -502,10 +510,16 @@ private fun AllianceHero(availableHeightDp: Float) {
     val illustrationFilter = remember(illustrationColor) {
         ColorFilter.colorMatrix(ColorMatrix(heroIllustrationColorMatrix(illustrationColor)))
     }
-    val artworkEffect = remember(artworkColor, darkTheme) {
-        RenderEffect.createColorFilterEffect(
-            ColorMatrixColorFilter(heroAnimationColorMatrix(artworkColor, darkTheme)),
-        ).asComposeRenderEffect()
+    val artworkLayers = remember(artworkColor, darkTheme) {
+        // Each pass needs its own render target. Chaining filters on one layer
+        // combines the offsets before the light paper's RGB values are clamped.
+        var layers: Modifier = Modifier
+        for (matrix in heroAnimationColorMatrices(artworkColor, darkTheme)) {
+            val effect = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix))
+                .asComposeRenderEffect()
+            layers = Modifier.graphicsLayer { renderEffect = effect }.then(layers)
+        }
+        layers
     }
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth(),
@@ -537,9 +551,7 @@ private fun AllianceHero(availableHeightDp: Float) {
                 darkAsset = "pag/setting_bg_dark.pag",
                 modifier = Modifier
                     .size(width = 184.dp * artworkScale, height = 72.dp * artworkScale)
-                    .graphicsLayer {
-                        renderEffect = artworkEffect
-                    },
+                    .then(artworkLayers),
             )
         }
     }
@@ -559,16 +571,25 @@ internal fun homeHeroArtworkScale(widthDp: Float, availableHeightDp: Float): Flo
 internal fun homeHeroSpacing(availableHeightDp: Float): Float =
     if (availableHeightDp < 480f) 12f else (28f - (720f - availableHeightDp) / 6f).coerceIn(16f, 28f)
 
-internal fun heroAnimationColorMatrix(color: Int, darkTheme: Boolean): FloatArray {
-    // The PAG variants embed near-white and slate artwork with different base tones.
-    val sourceRed = if (darkTheme) 42f else 255f
-    val sourceGreen = if (darkTheme) 45f else 255f
-    val sourceBlue = if (darkTheme) 46f else 255f
-    return floatArrayOf(
-        1f, 0f, 0f, 0f, ((color ushr 16) and 255) - sourceRed,
-        0f, 1f, 0f, 0f, ((color ushr 8) and 255) - sourceGreen,
-        0f, 0f, 1f, 0f, (color and 255) - sourceBlue,
+internal fun heroAnimationColorMatrices(color: Int, darkTheme: Boolean): List<FloatArray> {
+    fun shift(red: Int, green: Int, blue: Int) = floatArrayOf(
+        1f, 0f, 0f, 0f, red.toFloat(),
+        0f, 1f, 0f, 0f, green.toFloat(),
+        0f, 0f, 1f, 0f, blue.toFloat(),
         0f, 0f, 0f, 1f, 0f,
+    )
+
+    val red = (color ushr 16) and 255
+    val green = (color ushr 8) and 255
+    val blue = color and 255
+    if (darkTheme) return listOf(shift(red - 42, green - 45, blue - 46))
+
+    // Paper details in the light PAG occupy the 232..255 range.
+    val paperFloor = 232
+    val shadeRange = 255 - paperFloor
+    return listOf(
+        shift(-paperFloor, -paperFloor, -paperFloor),
+        shift(red - shadeRange, green - shadeRange, blue - shadeRange),
     )
 }
 

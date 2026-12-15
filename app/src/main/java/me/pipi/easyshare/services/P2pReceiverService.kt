@@ -1074,6 +1074,7 @@ class P2pReceiverService : BaseP2pService() {
                         ZipInputStream(ist).use { zipStream ->
                             saveArchive(
                                 zipStream = zipStream,
+                                allowRootPrefix = !secureSession && p2pInfo.easyShare == null,
                                 progress = progress,
                                 expectedFileCount = fileCount,
                                 expectedTotalSize = totalSize,
@@ -1206,6 +1207,7 @@ class P2pReceiverService : BaseP2pService() {
 
     private suspend fun saveArchive(
         zipStream: ZipInputStream,
+        allowRootPrefix: Boolean,
         progress: ProgressCounter,
         expectedFileCount: Int,
         expectedTotalSize: Long,
@@ -1226,12 +1228,17 @@ class P2pReceiverService : BaseP2pService() {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val entry = try {
-                    zipStream.nextEntry
+                    if (allowRootPrefix && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ZipPathValidatorCallback.readLegacyHeader { zipStream.nextEntry }
+                    } else {
+                        zipStream.nextEntry
+                    }
                 } catch (error: ZipException) {
                     throw ExceptionWithMessage(
-                        "Archive contains an invalid entry",
+                        "Cannot read archive entry",
                         error,
-                        R.string.error_receive_invalid_file_name,
+                        if (error.cause is IllegalArgumentException) R.string.error_receive_invalid_file_name
+                        else R.string.error_receive_invalid_archive,
                     )
                 } ?: break
                 if (entry.isDirectory) {
@@ -1245,7 +1252,7 @@ class P2pReceiverService : BaseP2pService() {
                 }
 
                 val safeName = try {
-                    ArchiveEntryNames.safeFileName(entry.name)
+                    ArchiveEntryNames.safeFileName(entry.name, allowRootPrefix)
                 } catch (error: IllegalArgumentException) {
                     throw ExceptionWithMessage(
                         "Archive contains an invalid file name",

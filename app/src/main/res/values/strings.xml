@@ -73,6 +73,7 @@
     <string name="error_send_timeout_ws">Device connection timed out. Try again</string>
     <string name="error_send_timeout_handshake">Timed out waiting for the other device to respond</string>
     <string name="error_send_timeout_confirmation">File data was sent, but no receive result was returned</string>
+    <string name="error_receive_invalid_archive">The transfer archive is damaged or unsupported</string>
     <string name="error_receive_invalid_file_name">Invalid file name. Receiving was stopped</string>
 
     <string name="incoming_transfer_from">From %1$s</string>

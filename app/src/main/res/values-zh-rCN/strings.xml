@@ -72,6 +72,7 @@
     <string name="error_send_timeout_ws">设备连接超时，请重试</string>
     <string name="error_send_timeout_handshake">对方响应超时</string>
     <string name="error_send_timeout_confirmation">文件数据已发送，未收到对方的接收结果</string>
+    <string name="error_receive_invalid_archive">传输数据包损坏或格式不受支持</string>
     <string name="error_receive_invalid_file_name">文件名无效，已停止接收</string>
 
     <string name="incoming_transfer_from">来自 %1$s</string>

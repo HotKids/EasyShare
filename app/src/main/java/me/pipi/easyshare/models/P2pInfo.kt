@@ -22,4 +22,7 @@ data class P2pInfo(
     val authToken: String? = null,
     @SerialName("catShareCert")
     val certificateSha256: String? = null,
+    val name: String? = null,
+    val freq: Int? = null,
+    val count: Int? = null,
 ) : Parcelable

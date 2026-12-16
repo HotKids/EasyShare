@@ -123,12 +123,22 @@ import java.security.cert.X509Certificate
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import java.io.IOException
 import kotlin.random.Random
+
+private fun isVivoPeer(brandId: Int?): Boolean =
+    brandId?.let(DeviceUtils::knownDeviceNameById) == "vivo"
+
+internal class SenderPeer(brandId: Int?, info: DeviceInfo) {
+    val secure = SessionSecurity.usesModernProtocol(info.cryptoVersion)
+    val nativeVivo = isVivoPeer(brandId) && !secure && info.easyShare == null
+    val connectionTimeout: Duration = Duration.ofSeconds(if (nativeVivo) 30L else 10L)
+}
 
 internal class UnconfirmedTransferException(cause: Throwable? = null) :
     Exception("No reception result after local output completed", cause)
@@ -556,7 +566,6 @@ class P2pSenderService : BaseP2pService() {
             JSONObject()
                 .put("taskId", taskIdStr)
                 .put("id", taskIdStr)
-                .put("senderId", BleUtils.getSenderId())
                 .put("senderName", settings.deviceName)
                 .put("senderBrand", DeviceUtils.deviceNameById(brandId))
                 .put("senderBrandId", brandId)
@@ -586,15 +595,14 @@ class P2pSenderService : BaseP2pService() {
         val transferCompleteFuture = CompletableDeferred<Unit>()
         val wsCloseFuture = CompletableDeferred<Unit>()
         val sessionToken = SessionSecurity.generateToken()
-        val securePeerExpected = AtomicBoolean(true)
-        val vivoPeer = task.device.brandId?.let(DeviceUtils::knownDeviceNameById) == "vivo"
-        val nativeVivoPeer = AtomicBoolean(false)
+        val vivoPeer = isVivoPeer(task.device.brandId)
+        val peer = AtomicReference<SenderPeer?>(null)
         val websocketClaimed = AtomicBoolean(false)
         val downloadClaimed = AtomicBoolean(false)
         val transferActivityNanos = AtomicLong(System.nanoTime())
 
         fun isAuthorized(candidate: String?): Boolean =
-            SessionSecurity.isAuthorized(securePeerExpected.get(), sessionToken, candidate)
+            SessionSecurity.isAuthorized(peer.get()?.secure ?: true, sessionToken, candidate)
 
         val keyAlias = "easyShareSession"
         val keyStorePassword = SessionSecurity.generateToken().take(32)
@@ -646,7 +654,7 @@ class P2pSenderService : BaseP2pService() {
                                     ?: throw IllegalArgumentException("Invalid frame type")
                                 val message = WebSocketMessage.fromText(rawMessage.readText())
                                     ?: throw IllegalArgumentException("Failed to parse message")
-                                if (nativeVivoPeer.get()) {
+                                if (peer.get()?.nativeVivo == true) {
                                     Log.i(TAG, "Native peer frame: ack=${message.type == "ack"}, version=${message.name.equals(ACTION_VERSION_NEGOTIATION, true)}")
                                 }
 
@@ -701,7 +709,7 @@ class P2pSenderService : BaseP2pService() {
                             .put("versions", org.json.JSONArray().put(1))
                     )
                     send(Frame.Text(vnMsg.toText()))
-                    if (nativeVivoPeer.get()) {
+                    if (peer.get()?.nativeVivo == true) {
                         // Native vivo can open the control socket without acknowledging version 1.
                         if (withTimeoutOrNull(1500L) { versionNegotiationFuture.await() } == null) {
                             Log.i(TAG, "No version acknowledgement from vivo, requesting transfer with v1")
@@ -859,7 +867,7 @@ class P2pSenderService : BaseP2pService() {
                 )
                 if (BuildConfig.DEBUG) Log.d(TAG, "Resolved local P2P interface metadata")
 
-                withTimeoutReason(
+                val connectedPeer = withTimeoutReason(
                     Duration.ofSeconds(10),
                     "BLE operations",
                     R.string.error_bt_failed,
@@ -885,9 +893,9 @@ class P2pSenderService : BaseP2pService() {
                             ?: throw IllegalStateException("BLE P2P info char not found")
                         val rdInfo: DeviceInfo =
                             JsonWithUnknownKeys.decodeFromString(deviceInfoChar.read().value.decodeToString())
-                        val securePeer = rdInfo.cryptoVersion != null &&
-                            rdInfo.cryptoVersion >= BleSecurity.MODERN_CRYPTO_VERSION
-                        securePeerExpected.set(securePeer)
+                        val receiver = SenderPeer(task.device.brandId, rdInfo)
+                        val securePeer = receiver.secure
+                        val nativeVivo = receiver.nativeVivo
                         if (BuildConfig.DEBUG) {
                             Log.d(TAG, "Remote protocol metadata received; secure=$securePeer")
                         }
@@ -896,8 +904,6 @@ class P2pSenderService : BaseP2pService() {
                             BleSecurity.deriveSessionKey(it, rdInfo.cryptoVersion)
                         }
 
-                        val nativeVivo = vivoPeer && !securePeer && rdInfo.easyShare == null
-                        nativeVivoPeer.set(nativeVivo)
                         val senderId = if (nativeVivo) {
                             java.util.UUID.randomUUID().toString().replace("-", "").take(16)
                         } else BleUtils.getSenderId()
@@ -916,7 +922,7 @@ class P2pSenderService : BaseP2pService() {
                                 null
                             },
                             port = serverPort,
-                            easyShare = BuildConfig.VERSION_CODE.takeIf { securePeer || rdInfo.easyShare != null },
+                            easyShare = BuildConfig.VERSION_CODE.takeUnless { nativeVivo },
                             cryptoVersion = BleSecurity.MODERN_CRYPTO_VERSION.takeIf { securePeer },
                             authToken = sessionToken.takeIf { securePeer },
                             certificateSha256 = certificateSha256.takeIf { securePeer },
@@ -931,12 +937,14 @@ class P2pSenderService : BaseP2pService() {
                             listOf(p2pInfoPayload)
                         }
                         Log.i(TAG, "BLE peer state=${rdInfo.state}, modern=$securePeer, encrypted=${cipher != null}, payloadBytes=${p2pInfoPayload.size}")
-                        if (vivoPeer) delay(600)
+                        if (nativeVivo) delay(600)
+                        peer.set(receiver)
                         p2pInfoWrites.forEach { value ->
                             p2pInfoChar.write(DataByteArray(value))
                         }
-                        // Give native receivers time to process the write before disconnecting GATT.
-                        if (!securePeer && rdInfo.easyShare == null) delay(750)
+                        // Native vivo processes the write asynchronously before GATT disconnects.
+                        if (nativeVivo) delay(750)
+                        receiver
                     } finally {
                         gBleClient?.close()
                     }
@@ -945,14 +953,14 @@ class P2pSenderService : BaseP2pService() {
                 val transferJob = async {
                     try {
                         websocketConnectFuture.awaitWithTimeout(
-                            Duration.ofSeconds(if (securePeerExpected.get()) 10L else 30L),
+                            connectedPeer.connectionTimeout,
                             "Waiting for WS connect",
                             R.string.error_send_timeout_ws
                         )
                     } catch (error: ExceptionWithMessage) {
                         // Retry on a compatible band only when the user sends again.
                         lastConnectionTimeout = P2pConnectionTimeout(
-                            task.device.id, SystemClock.elapsedRealtime(), group.frequency,
+                            task.device.id, SystemClock.elapsedRealtime(), group.frequency, connectedPeer.nativeVivo,
                         )
                         throw error
                     }
@@ -1332,7 +1340,12 @@ class P2pSenderService : BaseP2pService() {
     }
 }
 
-internal data class P2pConnectionTimeout(val deviceId: String, val atMillis: Long, val frequency: Int)
+internal data class P2pConnectionTimeout(
+    val deviceId: String,
+    val atMillis: Long,
+    val frequency: Int,
+    val nativeVivo: Boolean,
+)
 
 internal fun selectSenderBand(
     deviceId: String,
@@ -1345,12 +1358,13 @@ internal fun selectSenderBand(
     if (!localSupports5Ghz || DeviceUtils.requiresTwoGhzP2pCompatibility(brandId)) {
         return WifiP2pConfig.GROUP_OWNER_BAND_2GHZ
     }
-    // AUTO can also select 2.4 GHz. Use the frequency Android actually chose.
+    val vivo = isVivoPeer(brandId)
+    // Native vivo may omit the 5 GHz flag. On retry the prior GATT exchange identifies the receiver.
     if (timeout != null && timeout.deviceId == deviceId && nowMillis - timeout.atMillis in 0L until 120_000L) {
-        return if (timeout.frequency in 2400..2500) WifiP2pConfig.GROUP_OWNER_BAND_5GHZ
+        val canUse5Ghz = peerSupports5Ghz || (vivo && timeout.nativeVivo)
+        return if (canUse5Ghz && timeout.frequency in 2400..2500) WifiP2pConfig.GROUP_OWNER_BAND_5GHZ
         else WifiP2pConfig.GROUP_OWNER_BAND_2GHZ
     }
-    val vivo = brandId != null && DeviceUtils.knownDeviceNameById(brandId) == "vivo"
     return if (peerSupports5Ghz || vivo) WifiP2pConfig.GROUP_OWNER_BAND_AUTO
     else WifiP2pConfig.GROUP_OWNER_BAND_2GHZ
 }

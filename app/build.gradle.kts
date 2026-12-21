@@ -152,6 +152,11 @@ configurations.configureEach {
 }
 
 dependencies {
+    // Lint resolves its own copy of the build tools outside the plugin classpath.
+    constraints {
+        libs.bundles.android.build.tools.get().forEach { add("androidLintTool", it) }
+    }
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

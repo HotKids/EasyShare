@@ -55,7 +55,7 @@ update the checkpoint and retain unresolved items. The checkpoint records
 reviewed changes, including those that have not been merged.
 
 Last reviewed on 2026-12-21 through [034a52b](https://github.com/kmod-midori/CatShare/commit/034a52b67fd1a5834c9cb3de2656dc244f3c3b3b)
-against Easy Share `ae496cf`. The sender adapts the privileged P2P address
+against Easy Share `add529c`. The sender adapts the privileged P2P address
 lookup from [#57](https://github.com/kmod-midori/CatShare/pull/57). The receiver
 uses the saved result to handle late peer disconnects and status messages
 from [#58](https://github.com/kmod-midori/CatShare/pull/58).

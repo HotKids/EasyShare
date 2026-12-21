@@ -14,8 +14,18 @@ material = "1.14.0"
 shizuku = "13.1.5"
 libpag = "4.5.102"
 junit4 = "4.13.2"
+bouncyCastle = "1.87"
 
 [libraries]
+# Security floors for the Android build tools, never app dependencies.
+tools-guava = { module = "com.google.guava:guava", version = "33.8.0-jre" }
+tools-bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncyCastle" }
+tools-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncyCastle" }
+tools-commons-lang = { module = "org.apache.commons:commons-lang3", version = "3.22.0" }
+tools-httpclient = { module = "org.apache.httpcomponents:httpclient", version = "4.5.14" }
+tools-jdom = { module = "org.jdom:jdom2", version = "2.0.6.1" }
+tools-jose = { module = "org.bitbucket.b_c:jose4j", version = "0.9.7" }
+
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-documentfile = { module = "androidx.documentfile:documentfile", version.ref = "documentfile" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
@@ -47,6 +57,9 @@ shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizu
 libpag = { module = "com.tencent.tav:libpag", version.ref = "libpag" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 slf4j-jdk14 = { module = "org.slf4j:slf4j-jdk14", version = "2.0.20" }
+
+[bundles]
+android-build-tools = ["tools-guava", "tools-bcpkix", "tools-bcprov", "tools-commons-lang", "tools-httpclient", "tools-jdom", "tools-jose"]
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
